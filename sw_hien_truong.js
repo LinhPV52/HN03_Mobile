@@ -4,14 +4,17 @@
 //  2) O anh nen (Esri / OSM): co trong may thi dung luon, chua co thi tai roi luu (toi da 4000 o, bo o cu nhat).
 // Khong luu tep du lieu (.json) — tep du lieu nam trong IndexedDB cua trang, khong qua day. Khong gui gi di dau.
 const TRANG = 'hn03-ht-trang-v1', NEN = 'hn03-ht-nen-v1', TOI_DA_NEN = 4000, CHO_MANG_MS = 4000;
-self.addEventListener('install', ()=>{ self.skipWaiting(); });
+/* ht089: luu trang ngay luc cai (truoc day lan mo dau trang tai truoc khi co service worker nen chua duoc luu, phai mo 2 lan). Luu khong xong thi cai khong xong -> trang khong bao "da luu". GOC_TRANG = khoa chung cho './' va './index.html' */
+const GOC_TRANG = new URL('./', self.location.href).href;
+function khoaTrang(r){ const u = (r.url || r).split(/[?#]/)[0]; return u===GOC_TRANG || u===GOC_TRANG + 'index.html' ? GOC_TRANG : r; }
+self.addEventListener('install', e=>{ self.skipWaiting(); e.waitUntil(fetch(GOC_TRANG, {cache: 'no-cache', credentials: 'same-origin'}).then(res=>{ if(!res.ok) throw new Error('trang ' + res.status); return caches.open(TRANG).then(ca=>ca.put(GOC_TRANG, res)); })); });
 self.addEventListener('activate', e=>{ e.waitUntil(caches.keys()
   .then(ks=>Promise.all(ks.filter(k=>k.startsWith('hn03-ht-') && k!==TRANG && k!==NEN).map(k=>caches.delete(k))))
   .then(()=>self.clients.claim())); });
-function trangDaLuu(r){ return caches.open(TRANG).then(ca=>ca.match(r, {ignoreSearch: true})); }
+function trangDaLuu(r){ return caches.open(TRANG).then(ca=>ca.match(khoaTrang(r), {ignoreSearch: true}).then(x=>x || ca.match(r, {ignoreSearch: true}))); }
 function layTrang(r){
   /* ht020 (anh 08/12 18h08 dong y): hoi lai may chu moi lan (no-cache = kiem ETag) -> ban moi dua len GitHub dung ngay, khong cho bo nho dem trinh duyet ~10 phut. Request dieu huong khong tao lai duoc kem tuy chon -> fetch theo url. */
-  const mang = fetch(r.mode==='navigate' ? r.url : r, {cache: 'no-cache', credentials: 'same-origin'}).then(res=>{ if(res && res.ok){ const c = res.clone(); caches.open(TRANG).then(ca=>ca.put(r, c)); } return res; });
+  const mang = fetch(r.mode==='navigate' ? r.url : r, {cache: 'no-cache', credentials: 'same-origin'}).then(res=>{ if(res && res.ok){ const c = res.clone(); caches.open(TRANG).then(ca=>ca.put(khoaTrang(r), c)).catch(()=>{}); } return res; });
   const cham = new Promise(ok=>setTimeout(ok, CHO_MANG_MS)).then(()=>trangDaLuu(r));
   return Promise.race([mang.catch(()=>trangDaLuu(r)), cham.then(x=>x || mang)])
     .then(x=>x || trangDaLuu(r)).then(x=>x || mang).catch(()=>trangDaLuu(r).then(x=>x || new Response('Chưa có bản lưu của trang — mở 1 lần khi có mạng.', {status: 503, headers: {'Content-Type': 'text/plain; charset=utf-8'}}))); }
